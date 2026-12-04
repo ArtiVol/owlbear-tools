@@ -99,29 +99,48 @@ function frameCommands(r: number, segments: number): PathCommand[] {
   return cmds;
 }
 
-/** SVG path data for the same geometry, used for previews in the UI. */
+/**
+ * SVG preview for the UI. Every segment is its own <path data-seg="N">
+ * (1-based) so the editor can make segments clickable.
+ */
 export function svgClock(data: ClockData, size: number): string {
   const r = size / 2 - 2;
   const c = size / 2;
   const pt = (a: number) => `${(c + r * Math.cos(a)).toFixed(2)} ${(c + r * Math.sin(a)).toFixed(2)}`;
-  let fill = "";
-  if (data.filled >= data.segments) {
-    fill = `<circle cx="${c}" cy="${c}" r="${r}" fill="${data.color}"/>`;
-  } else if (data.filled > 0) {
-    const a = TOP + (data.filled / data.segments) * Math.PI * 2;
-    const large = data.filled / data.segments > 0.5 ? 1 : 0;
-    fill = `<path d="M ${c} ${c} L ${pt(TOP)} A ${r} ${r} 0 ${large} 1 ${pt(a)} Z" fill="${data.color}"/>`;
-  }
-  let lines = "";
+  const step = (Math.PI * 2) / data.segments;
+  let wedges = "";
   for (let i = 0; i < data.segments; i++) {
-    lines += `M ${c} ${c} L ${pt(TOP + (i / data.segments) * Math.PI * 2)} `;
+    const a0 = TOP + i * step;
+    const a1 = a0 + step;
+    const fill = i < data.filled ? data.color : BG_COLOR;
+    wedges += `<path class="seg" data-seg="${i + 1}" d="M ${c} ${c} L ${pt(a0)} A ${r} ${r} 0 0 1 ${pt(a1)} Z"
+      fill="${fill}" stroke="${FRAME_COLOR}" stroke-width="1.5" stroke-linejoin="round"/>`;
   }
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-    <circle cx="${c}" cy="${c}" r="${r}" fill="${BG_COLOR}"/>
-    ${fill}
-    <path d="${lines}" stroke="${FRAME_COLOR}" stroke-width="1.5" fill="none"/>
-    <circle cx="${c}" cy="${c}" r="${r}" stroke="${FRAME_COLOR}" stroke-width="2" fill="none"/>
+    ${wedges}
+    <circle cx="${c}" cy="${c}" r="${r}" stroke="${FRAME_COLOR}" stroke-width="2" fill="none" pointer-events="none"/>
   </svg>`;
+}
+
+/**
+ * Clicking segment N lights everything up to N; clicking the last lit
+ * segment turns it off (so a mis-click is undone by clicking again).
+ */
+export function toggleSegment(data: ClockData, segment: number): number {
+  return segment === data.filled ? segment - 1 : segment;
+}
+
+/** Which segment (1-based) of a clock item is under a scene point, if any. */
+export function segmentAt(item: Item, data: ClockData, point: Vector2): number | undefined {
+  const dx = point.x - item.position.x;
+  const dy = point.y - item.position.y;
+  const rot = (-item.rotation * Math.PI) / 180;
+  const lx = (dx * Math.cos(rot) - dy * Math.sin(rot)) / (item.scale.x || 1);
+  const ly = (dx * Math.sin(rot) + dy * Math.cos(rot)) / (item.scale.y || 1);
+  if (Math.hypot(lx, ly) > data.radius * 1.05) return undefined;
+  let angle = Math.atan2(ly, lx) - TOP;
+  angle = ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  return Math.min(data.segments, Math.floor(angle / ((Math.PI * 2) / data.segments)) + 1);
 }
 
 // ---------- items ----------
@@ -182,7 +201,7 @@ function buildPart(base: Item, data: ClockData, role: PartRole): Item {
     .fontWeight(700)
     .textAlign("CENTER")
     .textAlignVertical("TOP")
-    .fillColor("#ffffff")
+    .fillColor(data.color)
     .strokeColor("#000000")
     .strokeWidth(3)
     .strokeOpacity(0.8)
@@ -263,6 +282,7 @@ export async function updateClock(
             d.commands = frameCommands(data.radius, data.segments);
           } else if (role === "label" && isText(d)) {
             d.text.plainText = data.name;
+            d.text.style.fillColor = data.color;
           }
         }
       }

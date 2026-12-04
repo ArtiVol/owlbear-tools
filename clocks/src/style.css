@@ -152,6 +152,7 @@ button:disabled {
   align-items: flex-start;
 }
 .clock-editor .preview {
+  cursor: default;
   padding: 0;
   border: none;
   background: none;
@@ -207,4 +208,22 @@ button:disabled {
 .empty {
   color: var(--text-2);
   margin: 0;
+}
+
+.preview .seg {
+  cursor: pointer;
+}
+.preview .seg:hover {
+  filter: brightness(1.35);
+}
+.clock-editor .actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: none;
+}
+.icon.focus {
+  height: 26px;
+  padding: 2px 8px;
+  color: var(--text-2);
 }

@@ -7,6 +7,7 @@ import {
   MAX_SEGMENTS,
   MIN_SEGMENTS,
   svgClock,
+  toggleSegment,
   updateClock,
 } from "./clock";
 
@@ -54,7 +55,7 @@ export function renderEditor(root: HTMLElement, id: string, data: ClockData, com
 
   root.innerHTML = `
     <div class="clock-editor">
-      <button class="preview" title="${compact ? "" : "Показать на карте"}">${svgClock(data, compact ? 56 : 64)}</button>
+      <div class="preview" title="Клик по ячейке включает или выключает её">${svgClock(data, compact ? 56 : 64)}</div>
       <div class="fields">
         <input class="name" data-clock="${id}" type="text" maxlength="80" placeholder="Название часов"
           value="${escapeHtml(typedName ?? data.name)}"/>
@@ -68,7 +69,10 @@ export function renderEditor(root: HTMLElement, id: string, data: ClockData, com
         </div>
         <div class="row colors">${colorSwatches(data.color, `color-${id}`)}</div>
       </div>
-      ${compact ? "" : `<button class="icon delete" title="Удалить часы">✕</button>`}
+      ${compact ? "" : `<div class="actions">
+        <button class="icon focus" title="Показать на карте">⌖</button>
+        <button class="icon delete" title="Удалить часы">✕</button>
+      </div>`}
     </div>`;
 
   const nameInput = root.querySelector<HTMLInputElement>(".name")!;
@@ -110,8 +114,15 @@ export function renderEditor(root: HTMLElement, id: string, data: ClockData, com
     input.addEventListener("change", () => updateClock(id, { color: input.value }))
   );
 
+  root.querySelectorAll<SVGPathElement>(".preview .seg").forEach((seg) =>
+    seg.addEventListener("click", () => {
+      const n = Number(seg.dataset.seg);
+      updateClock(id, (d) => ({ filled: toggleSegment(d, n) }));
+    })
+  );
+
   if (!compact) {
-    root.querySelector(".preview")!.addEventListener("click", () => focusClock(id));
+    root.querySelector(".focus")!.addEventListener("click", () => focusClock(id));
     // Two-step delete: modal dialogs are blocked inside Owlbear's iframes.
     const del = root.querySelector<HTMLButtonElement>(".delete")!;
     del.addEventListener("click", () => {
@@ -125,15 +136,6 @@ export function renderEditor(root: HTMLElement, id: string, data: ClockData, com
           del.textContent = "✕";
         }, 3000);
       }
-    });
-  } else {
-    // Right-click on the preview in the menu also works as quick +1 / −1
-    const preview = root.querySelector<HTMLButtonElement>(".preview")!;
-    preview.title = "Клик: +1, правый клик: −1";
-    preview.addEventListener("click", () => updateClock(id, (d) => ({ filled: d.filled + 1 })));
-    preview.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      updateClock(id, (d) => ({ filled: d.filled - 1 }));
     });
   }
 }
