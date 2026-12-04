@@ -5,6 +5,7 @@ import {
   EXT_ID,
   getClockData,
   isLegacyClock,
+  isOutdatedClock,
   segmentAt,
   toggleSegment,
   updateClock,
@@ -57,7 +58,7 @@ OBR.onReady(() => {
     },
   });
 
-  // Old multi-item clocks are converted to single items by the GM's client.
+  // Clocks from older versions are upgraded by the GM's client.
   let converting = false;
   const migrate = async () => {
     if (converting || !(await OBR.scene.isReady())) return;
@@ -66,6 +67,9 @@ OBR.onReady(() => {
     try {
       const legacy = await OBR.scene.items.getItems(isLegacyClock);
       for (const item of legacy) await convertLegacyClock(item);
+      // Redraw image clocks from older versions (an empty update re-applies the look).
+      const outdated = await OBR.scene.items.getItems(isOutdatedClock);
+      for (const item of outdated) await updateClock(item.id, {});
     } finally {
       converting = false;
     }
