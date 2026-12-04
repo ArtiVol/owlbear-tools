@@ -26,8 +26,6 @@ export const IMAGE_SIZE = 512;
 export const LABEL_SPACE = 160;
 /** Transparent margin left and right of the clock, so long names fit on one line. */
 export const LABEL_MARGIN = 160;
-/** Font size of the name, in image px. */
-export const LABEL_FONT_SIZE = 56;
 
 interface SvgOptions {
   size: number;

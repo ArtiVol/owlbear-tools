@@ -1,9 +1,8 @@
-import OBR, { buildImage, Image, isImage, Item, Vector2 } from "@owlbear-rodeo/sdk";
+import OBR, { buildImage, buildText, Image, isImage, isText, Item, Vector2 } from "@owlbear-rodeo/sdk";
 import {
   clockSvg,
   COLORS,
   IMAGE_SIZE,
-  LABEL_FONT_SIZE,
   LABEL_MARGIN,
   LABEL_SPACE,
   imagePath,
@@ -43,13 +42,13 @@ export function isLegacyClock(item: Item): boolean {
   return isClock(item) && !isImage(item);
 }
 
-/** Image clocks made by an older version (other image set or label style). */
+/** Image clocks made by an older version (other image set or name drawn on the image). */
 export function isOutdatedClock(item: Item): boolean {
-  if (!isImage(item)) return false;
-  const data = getClockData(item);
-  if (!data) return false;
+  if (!isImage(item) || !isClock(item)) return false;
   return (
-    item.textItemType !== "TEXT" || item.image.height !== IMAGE_SIZE + LABEL_SPACE ||
+    item.textItemType !== "LABEL" ||
+    item.text.plainText !== "" ||
+    item.image.height !== IMAGE_SIZE + LABEL_SPACE ||
     item.image.width !== IMAGE_SIZE + 2 * LABEL_MARGIN
   );
 }
@@ -114,17 +113,10 @@ function buildClockItem(data: ClockData, position: Vector2, from?: Item): Image 
     .position(position)
     .layer("PROP")
     .name(itemName(data))
-    // TEXT (not LABEL): no backdrop; drawn at the bottom of the image,
-    // i.e. in the transparent strip under the clock.
-    .textItemType("TEXT")
-    .textAlign("CENTER")
-    .textAlignVertical("BOTTOM")
-    .textPadding(8)
-    .fontSize(LABEL_FONT_SIZE)
-    .fontWeight(700)
-    .textType("PLAIN")
-    .plainText(data.name)
-    .textFillColor(data.color)
+    // The image's own label stays empty: Owlbear draws it on a dark pill.
+    // The name is a separate text item attached to the clock (see below).
+    .textItemType("LABEL")
+    .plainText("")
     .metadata({ [CLOCK_KEY]: data });
   if (from) {
     builder.rotation(from.rotation).scale(from.scale).visible(from.visible).locked(from.locked);
@@ -143,6 +135,34 @@ function withDpi(item: Image, data: ClockData, dpi: number): Image {
   return item;
 }
 
+/** Text item with the clock's name, attached under the clock. */
+function buildNamePart(clock: Item, data: ClockData): Item {
+  const r = data.radius;
+  const width = r * 5;
+  const sx = clock.scale.x || 1;
+  const sy = clock.scale.y || 1;
+  return buildText()
+    .textType("PLAIN")
+    .plainText(data.name)
+    .width(width)
+    .height("AUTO")
+    .fontSize(Math.max(14, Math.round(r * 0.3)))
+    .fontWeight(700)
+    .textAlign("CENTER")
+    .textAlignVertical("TOP")
+    .fillColor(data.color)
+    .strokeWidth(0)
+    .position({ x: clock.position.x - (width / 2) * sx, y: clock.position.y + r * 1.15 * sy })
+    .scale(clock.scale)
+    .layer("TEXT")
+    .attachedTo(clock.id)
+    .locked(true)
+    .disableHit(true)
+    .name("Часы: название")
+    .metadata({ [PART_KEY]: { role: "name" } })
+    .build();
+}
+
 export async function createClock(input: Omit<ClockData, "radius">, center?: Vector2) {
   const dpi = await sceneDpi();
   const data = normalize({ ...input, radius: dpi * 0.75 });
@@ -151,12 +171,12 @@ export async function createClock(input: Omit<ClockData, "radius">, center?: Vec
     center = await OBR.viewport.inverseTransformPoint({ x: w / 2, y: h / 2 });
   }
   const item = withDpi(buildClockItem(data, center), data, dpi);
-  await OBR.scene.items.addItems([item]);
+  await OBR.scene.items.addItems([item, buildNamePart(item, data)]);
   await OBR.player.select([item.id], true);
   return item.id;
 }
 
-async function legacyParts(id: string): Promise<Item[]> {
+async function attachedParts(id: string): Promise<Item[]> {
   const attached = await OBR.scene.items.getItemAttachments([id]);
   return attached.filter((i) => i.attachedTo === id && i.metadata[PART_KEY] !== undefined);
 }
@@ -167,8 +187,8 @@ export async function convertLegacyClock(item: Item): Promise<string | undefined
   if (!data) return undefined;
   const dpi = await sceneDpi();
   const fresh = withDpi(buildClockItem(normalize(data), item.position, item), data, dpi);
-  const parts = await legacyParts(item.id);
-  await OBR.scene.items.addItems([fresh]);
+  const parts = await attachedParts(item.id);
+  await OBR.scene.items.addItems([fresh, buildNamePart(fresh, data)]);
   await OBR.scene.items.deleteItems([item.id, ...parts.map((p) => p.id)]);
   return fresh.id;
 }
@@ -197,23 +217,33 @@ export async function updateClock(
       if (isImage(d)) {
         d.image = imageContent(data);
         d.grid.offset = { x: LABEL_MARGIN + IMAGE_SIZE / 2, y: IMAGE_SIZE / 2 };
-        d.textItemType = "TEXT";
-        d.text.style.textAlign = "CENTER";
-        d.text.style.textAlignVertical = "BOTTOM";
-        d.text.style.padding = 8;
-        d.text.style.fontSize = LABEL_FONT_SIZE;
-        d.text.style.fontWeight = 700;
-        d.text.width = "AUTO";
-        d.text.height = "AUTO";
-        d.text.plainText = data.name;
-        d.text.style.fillColor = data.color;
+        d.textItemType = "LABEL";
+        d.text.plainText = "";
       }
     }
   });
+
+  // Keep exactly one name part, with the current name and colour.
+  const parts = await attachedParts(item.id);
+  const names = parts.filter((p) => isText(p));
+  const [keep, ...extra] = names;
+  if (extra.length > 0) await OBR.scene.items.deleteItems(extra.map((p) => p.id));
+  if (keep) {
+    await OBR.scene.items.updateItems([keep.id], (drafts) => {
+      for (const d of drafts) {
+        if (isText(d)) {
+          d.text.plainText = data.name;
+          d.text.style.fillColor = data.color;
+        }
+      }
+    });
+  } else {
+    await OBR.scene.items.addItems([buildNamePart(item, data)]);
+  }
 }
 
 export async function deleteClock(id: string) {
-  const parts = await legacyParts(id);
+  const parts = await attachedParts(id);
   await OBR.scene.items.deleteItems([id, ...parts.map((p) => p.id)]);
 }
 
