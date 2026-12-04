@@ -1,0 +1,15 @@
+{
+  "name": "Часы прогресса",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "author": "Arti",
+  "description": "Часы прогресса в стиле Blades in the Dark прямо на карте",
+  "background_url": "%BASE%background.html",
+  "action": {
+    "title": "Часы прогресса",
+    "icon": "%BASE%icon.svg",
+    "popover": "%BASE%",
+    "height": 560,
+    "width": 340
+  }
+}

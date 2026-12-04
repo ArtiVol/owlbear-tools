@@ -1,0 +1,210 @@
+:root {
+  --bg: #222639;
+  --bg-2: #1e2231;
+  --text: #ffffff;
+  --text-2: rgba(255, 255, 255, 0.7);
+  --accent: #bb99ff;
+  --accent-text: #000000;
+  --line: rgba(127, 127, 127, 0.3);
+  color-scheme: dark;
+  font-family: Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+}
+:root[data-mode="LIGHT"] {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: transparent;
+  color: var(--text);
+}
+
+#app {
+  padding: 12px;
+}
+body.embed #app {
+  padding: 8px 10px;
+}
+
+h1 {
+  font-size: 16px;
+  margin: 0 0 10px;
+}
+h2 {
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-2);
+  margin: 16px 0 8px;
+}
+
+input[type="text"],
+input[type="number"] {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+}
+input[type="number"] {
+  width: 56px;
+}
+input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--accent);
+}
+button.primary {
+  width: 100%;
+  padding: 8px;
+  background: var(--accent);
+  color: var(--accent-text);
+  border: none;
+  font-weight: 600;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.create {
+  display: flex;
+  flex-direction: column;
+}
+.create .row:last-of-type {
+  margin-bottom: 10px;
+}
+
+.preset input,
+.swatch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.preset span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  cursor: pointer;
+}
+.preset input:checked + span {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+.swatch span {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--c);
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+.swatch input:checked + span {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.colors {
+  gap: 8px;
+}
+
+.clock-row {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.clock-editor {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.clock-editor .preview {
+  padding: 0;
+  border: none;
+  background: none;
+  line-height: 0;
+  flex: none;
+}
+.clock-editor .fields {
+  flex: 1;
+  min-width: 0;
+}
+.clock-editor .row {
+  margin-top: 6px;
+}
+.clock-editor .colors {
+  gap: 6px;
+}
+.clock-editor .swatch span {
+  width: 16px;
+  height: 16px;
+}
+
+.step {
+  width: 30px;
+  height: 28px;
+  font-size: 18px;
+  line-height: 1;
+}
+.count {
+  min-width: 22px;
+  text-align: center;
+  font-size: 16px;
+}
+.seg-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+
+.icon.delete {
+  flex: none;
+  padding: 2px 8px;
+  height: 26px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.icon.delete.armed {
+  background: #c0392b;
+  border-color: #c0392b;
+  color: #fff;
+}
+
+.empty {
+  color: var(--text-2);
+  margin: 0;
+}
