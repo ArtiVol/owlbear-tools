@@ -1,5 +1,14 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { CLOCK_KEY, EXT_ID, getClockData, segmentAt, toggleSegment, updateClock } from "./clock";
+import {
+  CLOCK_KEY,
+  convertLegacyClock,
+  EXT_ID,
+  getClockData,
+  isLegacyClock,
+  segmentAt,
+  toggleSegment,
+  updateClock,
+} from "./clock";
 
 const ICON = `${import.meta.env.BASE_URL}icon.svg`;
 const TOOL_ID = `${EXT_ID}/tool`;
@@ -47,4 +56,20 @@ OBR.onReady(() => {
       await updateClock(target.id, (d) => ({ filled: toggleSegment(d, segment) }));
     },
   });
+
+  // Old multi-item clocks are converted to single items by the GM's client.
+  let converting = false;
+  const migrate = async () => {
+    if (converting || !(await OBR.scene.isReady())) return;
+    if ((await OBR.player.getRole()) !== "GM") return;
+    converting = true;
+    try {
+      const legacy = await OBR.scene.items.getItems(isLegacyClock);
+      for (const item of legacy) await convertLegacyClock(item);
+    } finally {
+      converting = false;
+    }
+  };
+  OBR.scene.onReadyChange((ready) => ready && migrate());
+  migrate();
 });
