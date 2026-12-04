@@ -1,0 +1,50 @@
+name: Deploy to GitHub Pages
+
+# Builds every module folder that has a package.json and publishes it at
+# https://<user>.github.io/<repo>/<module>/
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build modules
+        run: |
+          mkdir -p _site
+          for pkg in */package.json; do
+            dir="$(dirname "$pkg")"
+            echo "::group::$dir"
+            (cd "$dir" && npm ci && npm run build -- --base="/${{ github.event.repository.name }}/$dir/")
+            cp -r "$dir/dist" "_site/$dir"
+            echo "::endgroup::"
+          done
+          touch _site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
