@@ -3,6 +3,9 @@ import {
   clockSvg,
   COLORS,
   IMAGE_SIZE,
+  LABEL_FONT_SIZE,
+  LABEL_MARGIN,
+  LABEL_SPACE,
   imagePath,
   MAX_SEGMENTS,
   MIN_SEGMENTS,
@@ -38,6 +41,17 @@ export function isClock(item: Item): boolean {
 /** v1 clocks were a path plus attached fill/frame/label items. */
 export function isLegacyClock(item: Item): boolean {
   return isClock(item) && !isImage(item);
+}
+
+/** Image clocks made by an older version (other image set or label style). */
+export function isOutdatedClock(item: Item): boolean {
+  if (!isImage(item)) return false;
+  const data = getClockData(item);
+  if (!data) return false;
+  return (
+    item.textItemType !== "TEXT" || item.image.height !== IMAGE_SIZE + LABEL_SPACE ||
+    item.image.width !== IMAGE_SIZE + 2 * LABEL_MARGIN
+  );
 }
 
 export function normalize(data: ClockData): ClockData {
@@ -83,6 +97,10 @@ function imageUrl(data: ClockData): string {
   return new URL(path, window.location.origin).href;
 }
 
+function imageContent(data: ClockData) {
+  return { url: imageUrl(data), mime: "image/png", width: IMAGE_SIZE + 2 * LABEL_MARGIN, height: IMAGE_SIZE + LABEL_SPACE };
+}
+
 function itemName(data: ClockData) {
   return data.name ? `Часы: ${data.name}` : "Часы";
 }
@@ -90,13 +108,20 @@ function itemName(data: ClockData) {
 function buildClockItem(data: ClockData, position: Vector2, from?: Item): Image {
   // Image dpi chosen so the image spans 2 * radius scene pixels.
   const builder = buildImage(
-    { url: imageUrl(data), mime: "image/png", width: IMAGE_SIZE, height: IMAGE_SIZE },
-    { dpi: 0, offset: { x: IMAGE_SIZE / 2, y: IMAGE_SIZE / 2 } }
+    imageContent(data),
+    { dpi: 0, offset: { x: LABEL_MARGIN + IMAGE_SIZE / 2, y: IMAGE_SIZE / 2 } }
   )
     .position(position)
     .layer("PROP")
     .name(itemName(data))
-    .textItemType("LABEL")
+    // TEXT (not LABEL): no backdrop; drawn at the bottom of the image,
+    // i.e. in the transparent strip under the clock.
+    .textItemType("TEXT")
+    .textAlign("CENTER")
+    .textAlignVertical("BOTTOM")
+    .textPadding(8)
+    .fontSize(LABEL_FONT_SIZE)
+    .fontWeight(700)
     .textType("PLAIN")
     .plainText(data.name)
     .textFillColor(data.color)
@@ -170,7 +195,16 @@ export async function updateClock(
       d.metadata[CLOCK_KEY] = data;
       d.name = itemName(data);
       if (isImage(d)) {
-        d.image.url = imageUrl(data);
+        d.image = imageContent(data);
+        d.grid.offset = { x: LABEL_MARGIN + IMAGE_SIZE / 2, y: IMAGE_SIZE / 2 };
+        d.textItemType = "TEXT";
+        d.text.style.textAlign = "CENTER";
+        d.text.style.textAlignVertical = "BOTTOM";
+        d.text.style.padding = 8;
+        d.text.style.fontSize = LABEL_FONT_SIZE;
+        d.text.style.fontWeight = 700;
+        d.text.width = "AUTO";
+        d.text.height = "AUTO";
         d.text.plainText = data.name;
         d.text.style.fillColor = data.color;
       }
