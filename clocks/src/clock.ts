@@ -1,18 +1,20 @@
-import OBR, {
-  buildPath,
-  buildText,
-  Command,
-  isPath,
-  isText,
-  Item,
-  PathCommand,
-  Vector2,
-} from "@owlbear-rodeo/sdk";
+import OBR, { buildImage, Image, isImage, Item, Vector2 } from "@owlbear-rodeo/sdk";
+import {
+  clockSvg,
+  COLORS,
+  IMAGE_SIZE,
+  imagePath,
+  MAX_SEGMENTS,
+  MIN_SEGMENTS,
+  TOP,
+} from "./svg";
+
+export { COLORS, MAX_SEGMENTS, MIN_SEGMENTS, PRESET_SEGMENTS } from "./svg";
 
 export const EXT_ID = "arti.clocks";
-/** Metadata on the clock's base item: the clock's state. */
+/** Metadata on the clock item: the clock's state. */
 export const CLOCK_KEY = `${EXT_ID}/clock`;
-/** Metadata on the clock's attached parts: which part it is. */
+/** Metadata on the attached parts of old (v1, multi-item) clocks. */
 export const PART_KEY = `${EXT_ID}/part`;
 
 export interface ClockData {
@@ -24,25 +26,6 @@ export interface ClockData {
   radius: number;
 }
 
-type PartRole = "fill" | "frame" | "label";
-const ROLES: PartRole[] = ["fill", "frame", "label"];
-
-export const COLORS = [
-  { value: "#c0392b", label: "Угроза" },
-  { value: "#d68910", label: "Тревога" },
-  { value: "#2e86c1", label: "Проект" },
-  { value: "#28b463", label: "Успех" },
-  { value: "#8e44ad", label: "Мистика" },
-  { value: "#7f8c8d", label: "Нейтральные" },
-];
-
-export const PRESET_SEGMENTS = [4, 6, 8, 10, 12];
-export const MIN_SEGMENTS = 2;
-export const MAX_SEGMENTS = 24;
-
-const BG_COLOR = "#1b1b22";
-const FRAME_COLOR = "#f2f2f2";
-
 export function getClockData(item: Item): ClockData | undefined {
   const data = item.metadata[CLOCK_KEY] as ClockData | undefined;
   return data && typeof data.segments === "number" ? data : undefined;
@@ -52,85 +35,35 @@ export function isClock(item: Item): boolean {
   return getClockData(item) !== undefined;
 }
 
+/** v1 clocks were a path plus attached fill/frame/label items. */
+export function isLegacyClock(item: Item): boolean {
+  return isClock(item) && !isImage(item);
+}
+
 export function normalize(data: ClockData): ClockData {
   const segments = Math.round(
     Math.min(MAX_SEGMENTS, Math.max(MIN_SEGMENTS, data.segments || 4))
   );
   const filled = Math.round(Math.min(segments, Math.max(0, data.filled || 0)));
-  return { ...data, segments, filled, name: (data.name ?? "").slice(0, 80) };
+  // Only preset colours have pre-rendered images.
+  const color = COLORS.some((c) => c.value === data.color) ? data.color : COLORS[0].value;
+  return { ...data, segments, filled, color, name: (data.name ?? "").slice(0, 80) };
 }
 
-// ---------- geometry (clock starts at 12 o'clock, fills clockwise) ----------
-
-function pointAt(r: number, angle: number): [number, number] {
-  return [r * Math.cos(angle), r * Math.sin(angle)];
-}
-
-const TOP = -Math.PI / 2;
-const STEPS_PER_TURN = 96;
-
-function circleCommands(r: number): PathCommand[] {
-  const cmds: PathCommand[] = [[Command.MOVE, ...pointAt(r, TOP)]];
-  for (let i = 1; i < STEPS_PER_TURN; i++) {
-    cmds.push([Command.LINE, ...pointAt(r, TOP + (i / STEPS_PER_TURN) * Math.PI * 2)]);
-  }
-  cmds.push([Command.CLOSE]);
-  return cmds;
-}
-
-function sectorCommands(r: number, fraction: number): PathCommand[] {
-  if (fraction >= 1) return circleCommands(r);
-  const end = fraction * Math.PI * 2;
-  const steps = Math.max(2, Math.ceil(STEPS_PER_TURN * fraction));
-  const cmds: PathCommand[] = [[Command.MOVE, 0, 0]];
-  for (let i = 0; i <= steps; i++) {
-    cmds.push([Command.LINE, ...pointAt(r, TOP + (i / steps) * end)]);
-  }
-  cmds.push([Command.CLOSE]);
-  return cmds;
-}
-
-function frameCommands(r: number, segments: number): PathCommand[] {
-  const cmds = circleCommands(r);
-  for (let i = 0; i < segments; i++) {
-    cmds.push([Command.MOVE, 0, 0]);
-    cmds.push([Command.LINE, ...pointAt(r, TOP + (i / segments) * Math.PI * 2)]);
-  }
-  return cmds;
-}
-
-/**
- * SVG preview for the UI. Every segment is its own <path data-seg="N">
- * (1-based) so the editor can make segments clickable.
- */
+/** Preview for the UI; every cell is a clickable <path data-seg="N">. */
 export function svgClock(data: ClockData, size: number): string {
-  const r = size / 2 - 2;
-  const c = size / 2;
-  const pt = (a: number) => `${(c + r * Math.cos(a)).toFixed(2)} ${(c + r * Math.sin(a)).toFixed(2)}`;
-  const step = (Math.PI * 2) / data.segments;
-  let wedges = "";
-  for (let i = 0; i < data.segments; i++) {
-    const a0 = TOP + i * step;
-    const a1 = a0 + step;
-    const fill = i < data.filled ? data.color : BG_COLOR;
-    wedges += `<path class="seg" data-seg="${i + 1}" d="M ${c} ${c} L ${pt(a0)} A ${r} ${r} 0 0 1 ${pt(a1)} Z"
-      fill="${fill}" stroke="${FRAME_COLOR}" stroke-width="1.5" stroke-linejoin="round"/>`;
-  }
-  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-    ${wedges}
-    <circle cx="${c}" cy="${c}" r="${r}" stroke="${FRAME_COLOR}" stroke-width="2" fill="none" pointer-events="none"/>
-  </svg>`;
+  return clockSvg({ size, color: data.color, segments: data.segments, filled: data.filled, interactive: true });
 }
 
 /**
- * Clicking segment N lights everything up to N; clicking the last lit
- * segment turns it off (so a mis-click is undone by clicking again).
+ * Clicking cell N lights everything up to N; clicking the last lit
+ * cell turns it off (so a mis-click is undone by clicking again).
  */
 export function toggleSegment(data: ClockData, segment: number): number {
   return segment === data.filled ? segment - 1 : segment;
 }
 
-/** Which segment (1-based) of a clock item is under a scene point, if any. */
+/** Which cell (1-based) of a clock item is under a scene point, if any. */
 export function segmentAt(item: Item, data: ClockData, point: Vector2): number | undefined {
   const dx = point.x - item.position.x;
   const dy = point.y - item.position.y;
@@ -145,165 +78,113 @@ export function segmentAt(item: Item, data: ClockData, point: Vector2): number |
 
 // ---------- items ----------
 
-function labelGeometry(r: number) {
-  const width = r * 5;
-  return {
-    width,
-    offset: { x: -width / 2, y: r + r * 0.1 },
-    fontSize: Math.max(14, Math.round(r * 0.32)),
-  };
+function imageUrl(data: ClockData): string {
+  const path = `${import.meta.env.BASE_URL}${imagePath(data.color, data.segments, data.filled)}`;
+  return new URL(path, window.location.origin).href;
 }
 
-function buildPart(base: Item, data: ClockData, role: PartRole): Item {
-  const r = data.radius;
-  const common = {
-    [PART_KEY]: { role },
-  };
-  if (role === "fill") {
-    return buildPath()
-      .commands(data.filled > 0 ? sectorCommands(r, data.filled / data.segments) : circleCommands(r))
-      .fillColor(data.color)
-      .fillOpacity(data.filled > 0 ? 0.95 : 0)
-      .strokeOpacity(0)
-      .strokeWidth(0)
-      .position(base.position)
-      .layer(base.layer)
-      .attachedTo(base.id)
-      .locked(true)
-      .disableHit(true)
-      .name("Часы: заполнение")
-      .metadata(common)
-      .build();
-  }
-  if (role === "frame") {
-    return buildPath()
-      .commands(frameCommands(r, data.segments))
-      .fillOpacity(0)
-      .strokeColor(FRAME_COLOR)
-      .strokeOpacity(1)
-      .strokeWidth(Math.max(2, r * 0.05))
-      .position(base.position)
-      .layer(base.layer)
-      .attachedTo(base.id)
-      .locked(true)
-      .disableHit(true)
-      .name("Часы: рамка")
-      .metadata(common)
-      .build();
-  }
-  const g = labelGeometry(r);
-  return buildText()
+function itemName(data: ClockData) {
+  return data.name ? `Часы: ${data.name}` : "Часы";
+}
+
+function buildClockItem(data: ClockData, position: Vector2, from?: Item): Image {
+  // Image dpi chosen so the image spans 2 * radius scene pixels.
+  const builder = buildImage(
+    { url: imageUrl(data), mime: "image/png", width: IMAGE_SIZE, height: IMAGE_SIZE },
+    { dpi: 0, offset: { x: IMAGE_SIZE / 2, y: IMAGE_SIZE / 2 } }
+  )
+    .position(position)
+    .layer("PROP")
+    .name(itemName(data))
+    .textItemType("LABEL")
     .textType("PLAIN")
     .plainText(data.name)
-    .width(g.width)
-    .height("AUTO")
-    .fontSize(g.fontSize)
-    .fontWeight(700)
-    .textAlign("CENTER")
-    .textAlignVertical("TOP")
-    .fillColor(data.color)
-    .strokeColor("#000000")
-    .strokeWidth(3)
-    .strokeOpacity(0.8)
-    .position({ x: base.position.x + g.offset.x, y: base.position.y + g.offset.y })
-    .layer("TEXT")
-    .attachedTo(base.id)
-    .locked(true)
-    .disableHit(true)
-    .name("Часы: название")
-    .metadata(common)
-    .build();
+    .textFillColor(data.color)
+    .metadata({ [CLOCK_KEY]: data });
+  if (from) {
+    builder.rotation(from.rotation).scale(from.scale).visible(from.visible).locked(from.locked);
+  }
+  const item = builder.build();
+  return item;
+}
+
+async function sceneDpi() {
+  return OBR.scene.grid.getDpi();
+}
+
+function withDpi(item: Image, data: ClockData, dpi: number): Image {
+  // The image should be 2 * radius scene px wide; scene px per cell = dpi.
+  item.grid.dpi = (IMAGE_SIZE * dpi) / (data.radius * 2);
+  return item;
 }
 
 export async function createClock(input: Omit<ClockData, "radius">, center?: Vector2) {
-  const dpi = await OBR.scene.grid.getDpi();
+  const dpi = await sceneDpi();
   const data = normalize({ ...input, radius: dpi * 0.75 });
   if (!center) {
     const [w, h] = await Promise.all([OBR.viewport.getWidth(), OBR.viewport.getHeight()]);
     center = await OBR.viewport.inverseTransformPoint({ x: w / 2, y: h / 2 });
   }
-  const base = buildPath()
-    .commands(circleCommands(data.radius))
-    .fillColor(BG_COLOR)
-    .fillOpacity(0.9)
-    .strokeColor(FRAME_COLOR)
-    .strokeOpacity(0)
-    .strokeWidth(0)
-    .position(center)
-    .layer("PROP")
-    .name(data.name ? `Часы: ${data.name}` : "Часы")
-    .metadata({ [CLOCK_KEY]: data })
-    .build();
-  const parts = ROLES.map((role) => buildPart(base, data, role));
-  await OBR.scene.items.addItems([base, ...parts]);
-  await OBR.player.select([base.id], true);
-  return base.id;
+  const item = withDpi(buildClockItem(data, center), data, dpi);
+  await OBR.scene.items.addItems([item]);
+  await OBR.player.select([item.id], true);
+  return item.id;
 }
 
-export async function getClockParts(id: string): Promise<Item[]> {
+async function legacyParts(id: string): Promise<Item[]> {
   const attached = await OBR.scene.items.getItemAttachments([id]);
   return attached.filter((i) => i.attachedTo === id && i.metadata[PART_KEY] !== undefined);
 }
 
-/** Apply a change to a clock and redraw its parts. */
+/** Replace a v1 multi-item clock with a single image item. Returns the new id. */
+export async function convertLegacyClock(item: Item): Promise<string | undefined> {
+  const data = getClockData(item);
+  if (!data) return undefined;
+  const dpi = await sceneDpi();
+  const fresh = withDpi(buildClockItem(normalize(data), item.position, item), data, dpi);
+  const parts = await legacyParts(item.id);
+  await OBR.scene.items.addItems([fresh]);
+  await OBR.scene.items.deleteItems([item.id, ...parts.map((p) => p.id)]);
+  return fresh.id;
+}
+
+/** Apply a change to a clock. */
 export async function updateClock(
   id: string,
   change: Partial<ClockData> | ((data: ClockData) => Partial<ClockData>)
 ) {
-  const [base] = await OBR.scene.items.getItems([id]);
-  const current = base && getClockData(base);
-  if (!base || !current) return;
+  let [item] = await OBR.scene.items.getItems([id]);
+  if (!item || !isClock(item)) return;
+  if (isLegacyClock(item)) {
+    const newId = await convertLegacyClock(item);
+    if (!newId) return;
+    [item] = await OBR.scene.items.getItems([newId]);
+    await OBR.player.select([newId], true);
+  }
+  const current = getClockData(item)!;
   const patch = typeof change === "function" ? change(current) : change;
   const data = normalize({ ...current, ...patch });
 
-  await OBR.scene.items.updateItems([id], (drafts) => {
+  await OBR.scene.items.updateItems([item.id], (drafts) => {
     for (const d of drafts) {
       d.metadata[CLOCK_KEY] = data;
-      d.name = data.name ? `Часы: ${data.name}` : "Часы";
+      d.name = itemName(data);
+      if (isImage(d)) {
+        d.image.url = imageUrl(data);
+        d.text.plainText = data.name;
+        d.text.style.fillColor = data.color;
+      }
     }
   });
-
-  const parts = await getClockParts(id);
-  const present = new Set(parts.map((p) => (p.metadata[PART_KEY] as { role: PartRole }).role));
-  if (parts.length > 0) {
-    await OBR.scene.items.updateItems(
-      parts.map((p) => p.id),
-      (drafts) => {
-        for (const d of drafts) {
-          const role = (d.metadata[PART_KEY] as { role: PartRole }).role;
-          if (role === "fill" && isPath(d)) {
-            d.commands =
-              data.filled > 0
-                ? sectorCommands(data.radius, data.filled / data.segments)
-                : circleCommands(data.radius);
-            d.style.fillColor = data.color;
-            d.style.fillOpacity = data.filled > 0 ? 0.95 : 0;
-          } else if (role === "frame" && isPath(d)) {
-            d.commands = frameCommands(data.radius, data.segments);
-          } else if (role === "label" && isText(d)) {
-            d.text.plainText = data.name;
-            d.text.style.fillColor = data.color;
-          }
-        }
-      }
-    );
-  }
-  // Recreate any part someone deleted by hand.
-  const missing = ROLES.filter((r) => !present.has(r));
-  if (missing.length > 0) {
-    const fresh = { ...base, metadata: { ...base.metadata, [CLOCK_KEY]: data } };
-    await OBR.scene.items.addItems(missing.map((role) => buildPart(fresh, data, role)));
-  }
 }
 
 export async function deleteClock(id: string) {
-  const parts = await getClockParts(id);
+  const parts = await legacyParts(id);
   await OBR.scene.items.deleteItems([id, ...parts.map((p) => p.id)]);
 }
 
 export async function focusClock(id: string) {
-  const parts = await getClockParts(id);
-  const bounds = await OBR.scene.items.getItemBounds([id, ...parts.map((p) => p.id)]);
+  const bounds = await OBR.scene.items.getItemBounds([id]);
   await OBR.viewport.animateToBounds({
     ...bounds,
     min: { x: bounds.min.x - 200, y: bounds.min.y - 200 },
